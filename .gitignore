@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Production build output
+client/dist/
+
+# Local SQLite database runtime files (auto-created & seeded on startup)
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+
+# Environment & secrets
+.env
+.env.*
+
+# Logs & OS artifacts
+*.log
+.DS_Store
