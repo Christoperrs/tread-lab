@@ -3,6 +3,8 @@ import {
   FREE_SHIPPING_THRESHOLD,
   STANDARD_SHIPPING_COST,
   getNextFriday6pmIso,
+  hydrateActivePromos,
+  hydrateFlashSales,
   hydrateLookbook,
   hydrateProducts,
   hydrateReviews,
@@ -15,6 +17,8 @@ export function createStorefrontRouter(db) {
     const products = hydrateProducts(db);
     const lookbook = hydrateLookbook(db);
     const reviews = hydrateReviews(db);
+    const flashSales = hydrateFlashSales(db);
+    const activePromos = hydrateActivePromos(db);
 
     const totalProductReviews = products.reduce((sum, p) => sum + p.reviewCount, 0);
     const weightedRatingSum = products.reduce((sum, p) => sum + p.rating * p.reviewCount, 0);
@@ -37,11 +41,17 @@ export function createStorefrontRouter(db) {
         averageRating: avgRating,
         totalReviews: totalProductReviews,
       },
-      categories: ['All', 'Runners', 'Court', 'Trail', 'Slides'],
+      categories: ['All', 'Flash Sale', 'Runners', 'Court', 'Trail', 'Slides'],
       products,
+      flashSales,
+      activePromos,
       lookbook,
       reviews,
     });
+  });
+
+  router.get('/flash-sales', (_req, res) => {
+    res.json({ flashSales: hydrateFlashSales(db) });
   });
 
   router.get('/products', (req, res) => {

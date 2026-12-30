@@ -173,13 +173,46 @@ export function initSchema(db) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS flash_sales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      discount_percent INTEGER NOT NULL CHECK (discount_percent BETWEEN 5 AND 80),
+      flash_price REAL NOT NULL CHECK (flash_price >= 0),
+      quota INTEGER NOT NULL CHECK (quota > 0),
+      claimed INTEGER NOT NULL DEFAULT 0 CHECK (claimed >= 0),
+      starts_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_variants_product ON product_variants(product_id);
     CREATE INDEX IF NOT EXISTS idx_sizes_variant ON variant_sizes(variant_id);
     CREATE INDEX IF NOT EXISTS idx_cart_items_cart ON cart_items(cart_id);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
     CREATE INDEX IF NOT EXISTS idx_orders_number ON orders(order_number);
     CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id);
+    CREATE INDEX IF NOT EXISTS idx_flash_sales_product ON flash_sales(product_id);
   `);
+
+  runMigrations(db);
+}
+
+function ensureColumn(db, table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+function runMigrations(db) {
+  ensureColumn(db, 'promo_codes', 'max_uses', 'INTEGER DEFAULT NULL');
+  ensureColumn(db, 'promo_codes', 'used_count', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'promo_codes', 'expires_at', 'TEXT DEFAULT NULL');
+  ensureColumn(db, 'promo_codes', 'created_at', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'order_items', 'flash_sale_id', 'INTEGER DEFAULT NULL');
 }
 
 export function withTransaction(db, fn) {

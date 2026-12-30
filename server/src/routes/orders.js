@@ -82,6 +82,9 @@ export function createOrdersRouter(db) {
         const decrementStock = db.prepare(
           'UPDATE variant_sizes SET stock = stock - ? WHERE variant_id = ? AND size_label = ? AND stock >= ?'
         );
+        const claimFlash = db.prepare(
+          'UPDATE flash_sales SET claimed = claimed + ? WHERE id = ? AND active = 1 AND claimed + ? <= quota'
+        );
 
         for (const item of hydrated.items) {
           const current = checkStock.get(item.variantId, item.sizeLabel);
@@ -103,6 +106,15 @@ export function createOrdersRouter(db) {
               `Unable to reserve stock for ${item.productName} (EU ${item.sizeLabel}).`
             );
           }
+          if (item.flashSaleId) {
+            const claimedRes = claimFlash.run(item.quantity, item.flashSaleId, item.quantity);
+            if (claimedRes.changes !== 1) {
+              throw new HttpError(
+                409,
+                `Flash sale quota for ${item.productName} just sold out.`
+              );
+            }
+          }
         }
 
         const subtotal = hydrated.subtotal;
@@ -113,6 +125,14 @@ export function createOrdersRouter(db) {
           const promoRes = evaluatePromo(db, data.promoCode, subtotal);
           if (!promoRes.valid) {
             throw new HttpError(promoRes.status || 400, promoRes.error);
+          }
+          const useRes = db
+            .prepare(
+              'UPDATE promo_codes SET used_count = used_count + 1 WHERE UPPER(code) = ? AND active = 1 AND (max_uses IS NULL OR used_count < max_uses)'
+            )
+            .run(promoRes.code.toUpperCase());
+          if (useRes.changes !== 1) {
+            throw new HttpError(409, `Promo code "${promoRes.code}" has reached its usage limit.`);
           }
           discount = promoRes.discount;
           appliedPromo = promoRes.code;
@@ -153,9 +173,9 @@ export function createOrdersRouter(db) {
         const orderId = Number(orderRes.lastInsertRowid);
         const insertItem = db.prepare(`
           INSERT INTO order_items (
-            order_id, product_id, variant_id, product_name, color_name,
+            order_id, product_id, variant_id, flash_sale_id, product_name, color_name,
             size_label, image_url, unit_price, quantity, line_total
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         for (const item of hydrated.items) {
@@ -163,6 +183,7 @@ export function createOrdersRouter(db) {
             orderId,
             item.productId,
             item.variantId,
+            item.flashSaleId || null,
             item.productName,
             item.colorName,
             item.sizeLabel,

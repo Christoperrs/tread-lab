@@ -10,6 +10,7 @@ import HeroShow from './components/HeroShow.jsx';
 import TryItOn from './components/TryItOn.jsx';
 import Lookbook from './components/Lookbook.jsx';
 import DropGallery from './components/DropGallery.jsx';
+import FlashSale from './components/FlashSale.jsx';
 import ShopGrid from './components/ShopGrid.jsx';
 import ReviewsStack from './components/ReviewsStack.jsx';
 import NextDrop from './components/NextDrop.jsx';
@@ -18,6 +19,7 @@ import ProductModal from './components/ProductModal.jsx';
 import BagDrawer from './components/BagDrawer.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
+import AdminStudio from './components/AdminStudio.jsx';
 import ReviewModal from './components/ReviewModal.jsx';
 import InfoModal from './components/InfoModal.jsx';
 import Toast from './components/Toast.jsx';
@@ -33,6 +35,7 @@ export default function App() {
     items: [],
     itemCount: 0,
     subtotal: 0,
+    flashSavings: 0,
     shippingCost: 0,
     freeShippingThreshold: 200,
     remainingForFreeShipping: 200,
@@ -48,6 +51,7 @@ export default function App() {
   const [bagOpen, setBagOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [accountState, setAccountState] = useState({ open: false, tab: 'signin' });
+  const [adminViewOpen, setAdminViewOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [infoTopic, setInfoTopic] = useState(null);
   const [quickView, setQuickView] = useState({ open: false, productIndex: 0, variantIndex: 0 });
@@ -79,14 +83,23 @@ export default function App() {
         setStorefront(sf);
         setCart(c);
         setUser(me.user || null);
+        if (window.location.hash === '#admin' && me.user?.role === 'admin') {
+          setAdminViewOpen(true);
+        }
       })
       .catch((err) => {
         notify(err.message || 'Unable to connect to store server');
       });
   }, [notify]);
 
-  // Lenis smooth scroll wired to GSAP ScrollTrigger
+  const showAdminStudio = adminViewOpen && user?.role === 'admin';
+
+  // Lenis smooth scroll wired to GSAP ScrollTrigger (only on storefront view)
   useEffect(() => {
+    if (showAdminStudio) {
+      document.documentElement.classList.remove('locked');
+      return;
+    }
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduce) return;
 
@@ -106,18 +119,25 @@ export default function App() {
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, []);
+  }, [showAdminStudio]);
 
-  // Refresh ScrollTrigger when storefront data hydrates
+  // Refresh ScrollTrigger when storefront hydrates or exits Admin Studio
   useEffect(() => {
-    if (!storefront) return;
-    const t = setTimeout(() => ScrollTrigger.refresh(), 120);
+    if (!storefront || showAdminStudio) return;
+    const t = setTimeout(() => ScrollTrigger.refresh(), 160);
     return () => clearTimeout(t);
-  }, [storefront?.products?.length]);
+  }, [storefront?.products?.length, storefront?.flashSales?.length, showAdminStudio]);
 
   // Lock background scroll while any overlay/drawer/menu is open
   const anyOverlayOpen =
-    menuOpen || bagOpen || checkoutOpen || accountState.open || reviewOpen || Boolean(infoTopic) || quickView.open;
+    !showAdminStudio &&
+    (menuOpen ||
+      bagOpen ||
+      checkoutOpen ||
+      accountState.open ||
+      reviewOpen ||
+      Boolean(infoTopic) ||
+      quickView.open);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -133,6 +153,17 @@ export default function App() {
       lenisRef.current?.start();
     };
   }, [anyOverlayOpen]);
+
+  const handleOpenAdminStudio = () => {
+    setAdminViewOpen(true);
+    window.history.replaceState(null, '', '#admin');
+  };
+
+  const handleCloseAdminStudio = () => {
+    setAdminViewOpen(false);
+    window.history.replaceState(null, '', '#top');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   const handleNavigate = (href) => {
     setMenuOpen(false);
@@ -201,6 +232,15 @@ export default function App() {
     await refreshCart();
   };
 
+  const handleAdminLogout = async () => {
+    await api.logout();
+    setUser(null);
+    setAdminViewOpen(false);
+    window.history.replaceState(null, '', '#top');
+    await refreshCart();
+    notify('Signed out');
+  };
+
   const handleOrderSuccess = async (order) => {
     setAppliedPromo(null);
     await Promise.all([refreshCart(), refreshStorefront()]);
@@ -209,6 +249,23 @@ export default function App() {
 
   const products = storefront?.products || [];
   const tryProduct = products.find((p) => p.isFeaturedTry) || products[0];
+
+  if (showAdminStudio) {
+    return (
+      <>
+        <AdminStudio
+          user={user}
+          onBackToStore={handleCloseAdminStudio}
+          onLogout={handleAdminLogout}
+          onCatalogMutated={async () => {
+            await Promise.all([refreshStorefront(), refreshCart()]);
+          }}
+          onNotify={notify}
+        />
+        <Toast message={toast.message} open={toast.open} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -222,6 +279,7 @@ export default function App() {
         onToggleMenu={(val) => setMenuOpen((prev) => (typeof val === 'boolean' ? val : !prev))}
         onOpenBag={() => setBagOpen(true)}
         onOpenAccount={() => setAccountState({ open: true, tab: user ? 'orders' : 'signin' })}
+        onOpenAdmin={handleOpenAdminStudio}
         onNavigate={handleNavigate}
       />
 
@@ -246,6 +304,14 @@ export default function App() {
         />
 
         <DropGallery products={products} onOpenProduct={handleOpenProduct} />
+
+        <FlashSale
+          flashSales={storefront?.flashSales || []}
+          products={products}
+          onOpenProduct={handleOpenProduct}
+          onAddToCart={handleAddToCart}
+          addingKey={addingKey}
+        />
 
         <ShopGrid
           products={products}
@@ -285,6 +351,7 @@ export default function App() {
       <BagDrawer
         open={bagOpen}
         cart={cart}
+        activePromos={storefront?.activePromos || []}
         appliedPromo={appliedPromo}
         onApplyPromo={(promo) => setAppliedPromo(promo)}
         onClearPromo={() => setAppliedPromo(null)}
@@ -312,6 +379,7 @@ export default function App() {
         user={user}
         onClose={() => setAccountState((prev) => ({ ...prev, open: false }))}
         onAuthChange={handleAuthChange}
+        onOpenAdminStudio={handleOpenAdminStudio}
         onCatalogMutated={refreshStorefront}
         onNotify={notify}
       />

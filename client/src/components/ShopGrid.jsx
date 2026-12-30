@@ -1,11 +1,11 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { Flip } from 'gsap/Flip';
 import { formatMoney } from '../api.js';
 
 gsap.registerPlugin(Flip);
 
-const CATEGORIES = ['All', 'Runners', 'Court', 'Trail', 'Slides'];
+const CATEGORIES = ['All', 'Flash Sale', 'Runners', 'Court', 'Trail', 'Slides'];
 
 export default function ShopGrid({
   products,
@@ -17,24 +17,39 @@ export default function ShopGrid({
 }) {
   const gridRef = useRef(null);
   const flipStateRef = useRef(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('featured');
 
   const items = useMemo(() => {
     const all = [];
+    const q = searchQuery.trim().toLowerCase();
+
     for (const prod of products) {
+      if (activeCategory === 'Flash Sale' && !prod.flashSale) continue;
+      if (activeCategory !== 'All' && activeCategory !== 'Flash Sale' && prod.category !== activeCategory) {
+        continue;
+      }
       prod.variants.forEach((v, vIdx) => {
-        if (v.showInGrid) {
-          all.push({
-            flipId: v.slug,
-            product: prod,
-            variant: v,
-            variantIndex: vIdx,
-          });
+        if (!v.showInGrid) return;
+        if (q) {
+          const hay = `${prod.name} ${prod.category} ${v.colorName} ${prod.blurb}`.toLowerCase();
+          if (!hay.includes(q)) return;
         }
+        all.push({
+          flipId: v.slug,
+          product: prod,
+          variant: v,
+          variantIndex: vIdx,
+        });
       });
     }
-    if (activeCategory === 'All') return all;
-    return all.filter((it) => it.product.category === activeCategory);
-  }, [products, activeCategory]);
+
+    if (sortBy === 'price_asc') all.sort((a, b) => a.product.price - b.product.price);
+    else if (sortBy === 'price_desc') all.sort((a, b) => b.product.price - a.product.price);
+    else if (sortBy === 'rating') all.sort((a, b) => b.product.rating - a.product.rating);
+
+    return all;
+  }, [products, activeCategory, searchQuery, sortBy]);
 
   const handleFilterClick = (cat) => {
     if (cat === activeCategory) return;
@@ -97,80 +112,134 @@ export default function ShopGrid({
           </span>
         </h2>
 
-        <div className="filters" role="tablist" aria-label="Filter by category">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              role="tab"
-              aria-selected={activeCategory === cat}
-              onClick={() => handleFilterClick(cat)}
+        <div className="shop-controls">
+          <div className="filters" role="tablist" aria-label="Filter by category">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory === cat}
+                onClick={() => handleFilterClick(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <search className="shop-tools">
+            <label htmlFor="shop-search" className="sr">
+              Search shoes
+            </label>
+            <input
+              id="shop-search"
+              type="search"
+              placeholder="Search model or color…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <label htmlFor="shop-sort" className="sr">
+              Sort products
+            </label>
+            <select
+              id="shop-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
             >
-              {cat}
-            </button>
-          ))}
+              <option value="featured">Featured</option>
+              <option value="price_asc">Price: Low–High</option>
+              <option value="price_desc">Price: High–Low</option>
+              <option value="rating">Top Rated</option>
+            </select>
+          </search>
         </div>
       </div>
 
-      <ul ref={gridRef} className="grid">
-        {items.map(({ flipId, product, variant, variantIndex }) => {
-          const defaultSize =
-            variant.sizes?.find((s) => s.sizeLabel === '42' && s.stock > 0) ||
-            variant.sizes?.find((s) => s.stock > 0) ||
-            variant.sizes?.[0];
-          const busy = Boolean(
-            addingKey && defaultSize && addingKey === `${variant.id}-${defaultSize.sizeLabel}`
-          );
-          const allOut = !defaultSize || defaultSize.stock <= 0;
+      {items.length === 0 ? (
+        <div className="empty-shop">
+          <p>No shoes match “{searchQuery || activeCategory}”.</p>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              setSearchQuery('');
+              onSelectCategory('All');
+            }}
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : (
+        <ul ref={gridRef} className="grid">
+          {items.map(({ flipId, product, variant, variantIndex }) => {
+            const defaultSize =
+              variant.sizes?.find((s) => s.sizeLabel === '42' && s.stock > 0) ||
+              variant.sizes?.find((s) => s.stock > 0) ||
+              variant.sizes?.[0];
+            const busy = Boolean(
+              addingKey && defaultSize && addingKey === `${variant.id}-${defaultSize.sizeLabel}`
+            );
+            const allOut = !defaultSize || defaultSize.stock <= 0;
 
-          return (
-            <li key={flipId} className="item" data-flip-id={flipId}>
-              <article style={{ '--tint': product.tint }}>
-                <div
-                  className="pic"
-                  data-cursor="View"
-                  onMouseMove={onTilt}
-                  onMouseLeave={resetTilt}
-                  onClick={() => onOpenProduct(product, variantIndex)}
-                >
-                  <img
-                    src={variant.imageUrl}
-                    alt={`${product.name} in ${variant.colorName}`}
-                    loading="lazy"
-                    draggable="false"
-                  />
-                  <button
-                    type="button"
-                    className="quick"
-                    disabled={allOut || busy}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!allOut) onAddToCart(variant, defaultSize.sizeLabel);
-                    }}
+            return (
+              <li key={flipId} className="item" data-flip-id={flipId}>
+                <article style={{ '--tint': product.tint }}>
+                  <div
+                    className="pic"
+                    data-cursor="View"
+                    onMouseMove={onTilt}
+                    onMouseLeave={resetTilt}
+                    onClick={() => onOpenProduct(product, variantIndex)}
                   >
-                    {allOut ? (
-                      'Sold out'
-                    ) : busy ? (
-                      'Adding…'
-                    ) : (
-                      <>
-                        Add {defaultSize.sizeLabel} <span>+</span>
-                      </>
+                    {product.flashSale && (
+                      <span className="flash-badge">
+                        <i aria-hidden="true" />−{product.flashSale.discountPercent}%
+                      </span>
                     )}
-                  </button>
-                </div>
-                <p className="meta">
-                  <b>{product.name}</b>
-                  <span>{formatMoney(product.price)}</span>
-                </p>
-                <p className="sub">
-                  {variant.colorName} · {product.category}
-                </p>
-              </article>
-            </li>
-          );
-        })}
-      </ul>
+                    <img
+                      src={variant.imageUrl}
+                      alt={`${product.name} in ${variant.colorName}`}
+                      loading="lazy"
+                      draggable="false"
+                    />
+                    <button
+                      type="button"
+                      className="quick"
+                      disabled={allOut || busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!allOut) onAddToCart(variant, defaultSize.sizeLabel);
+                      }}
+                    >
+                      {allOut ? (
+                        'Sold out'
+                      ) : busy ? (
+                        'Adding…'
+                      ) : (
+                        <>
+                          Add {defaultSize.sizeLabel} <span>+</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="meta">
+                    <b>{product.name}</b>
+                    <span className="price-pair">
+                      {product.flashSale && (
+                        <s className="old-price">{formatMoney(product.originalPrice)}</s>
+                      )}
+                      <span>{formatMoney(product.price)}</span>
+                    </span>
+                  </p>
+                  <p className="sub">
+                    {variant.colorName} · {product.category}
+                  </p>
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

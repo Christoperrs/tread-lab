@@ -38,6 +38,16 @@ export default function ProductDetails({
         <span className="w">
           <span style={{ '--i': 2 }}>${product.price.toFixed(2)}</span>
         </span>
+        {product.flashSale && (
+          <>
+            <s className="old-price old-price-lg">
+              ${Number(product.originalPrice).toFixed(2)}
+            </s>
+            <span className="flash-inline-pill">
+              FLASH −{product.flashSale.discountPercent}% · {product.flashSale.remaining} left
+            </span>
+          </>
+        )}
         <small>
           {' '}
           <i>★</i> {product.rating.toFixed(1)} · {product.reviewCount} reviews

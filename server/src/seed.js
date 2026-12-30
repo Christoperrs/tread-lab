@@ -328,6 +328,8 @@ const PROMOS_SEED = [
     discount_type: 'percent',
     discount_value: 20,
     min_subtotal: 100,
+    max_uses: 100,
+    used_count: 1,
     description: '20% off orders over $100',
   },
   {
@@ -335,13 +337,70 @@ const PROMOS_SEED = [
     discount_type: 'fixed',
     discount_value: 15,
     min_subtotal: 75,
+    max_uses: 100,
+    used_count: 0,
     description: '$15 off your first drop order over $75',
   },
 ];
 
+const FLASH_SALES_SEED = [
+  {
+    product_slug: 'apex-runner',
+    title: 'Weekend Heat Flash',
+    discount_percent: 25,
+    quota: 20,
+    claimed: 13,
+    duration_hours: 18,
+  },
+  {
+    product_slug: 'court-low-88',
+    title: 'Court Vault Flash',
+    discount_percent: 20,
+    quota: 15,
+    claimed: 9,
+    duration_hours: 18,
+  },
+  {
+    product_slug: 'varsity-high',
+    title: 'Collector Pair Flash',
+    discount_percent: 25,
+    quota: 10,
+    claimed: 7,
+    duration_hours: 18,
+  },
+];
+
+export function seedFlashSalesIfEmpty(db) {
+  const existingFlash = db.prepare('SELECT COUNT(*) AS cnt FROM flash_sales').get().cnt;
+  if (existingFlash > 0) return false;
+
+  const now = Date.now();
+  const startsAt = new Date(now - 60 * 60 * 1000).toISOString();
+  const findProd = db.prepare('SELECT id, price FROM products WHERE slug = ?');
+  const insertFlash = db.prepare(`
+    INSERT INTO flash_sales (product_id, title, discount_percent, flash_price, quota, claimed, starts_at, ends_at, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+
+  for (const fs of FLASH_SALES_SEED) {
+    const prod = findProd.get(fs.product_slug);
+    if (!prod) continue;
+    const flashPrice = Number((Number(prod.price) * (1 - fs.discount_percent / 100)).toFixed(2));
+    const endsAt = new Date(now + fs.duration_hours * 60 * 60 * 1000).toISOString();
+    insertFlash.run(prod.id, fs.title, fs.discount_percent, flashPrice, fs.quota, fs.claimed, startsAt, endsAt);
+  }
+  return true;
+}
+
 export function seedDatabase(db) {
   const existingProducts = db.prepare('SELECT COUNT(*) AS cnt FROM products').get().cnt;
-  if (existingProducts > 0) return { seeded: false };
+  if (existingProducts > 0) {
+    // Ensure existing upgraded DBs get default flash sales & promo max_uses
+    const flashSeeded = seedFlashSalesIfEmpty(db);
+    db.prepare('UPDATE promo_codes SET max_uses = 100 WHERE max_uses IS NULL').run();
+    db.prepare("UPDATE promo_codes SET used_count = 1 WHERE UPPER(code) = 'OFFDAY20' AND used_count = 0").run();
+    return { seeded: false, flashSeeded };
+  }
 
   withTransaction(db, () => {
     const insertProduct = db.prepare(`
@@ -418,8 +477,8 @@ export function seedDatabase(db) {
     }
 
     const insertPromo = db.prepare(`
-      INSERT INTO promo_codes (code, discount_type, discount_value, min_subtotal, description, active)
-      VALUES (?, ?, ?, ?, ?, 1)
+      INSERT INTO promo_codes (code, discount_type, discount_value, min_subtotal, max_uses, used_count, description, active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
     `);
     for (const promo of PROMOS_SEED) {
       insertPromo.run(
@@ -427,6 +486,8 @@ export function seedDatabase(db) {
         promo.discount_type,
         promo.discount_value,
         promo.min_subtotal,
+        promo.max_uses ?? null,
+        promo.used_count ?? 0,
         promo.description
       );
     }
@@ -531,6 +592,7 @@ export function seedDatabase(db) {
     );
 
     db.prepare(`INSERT INTO waitlist_subscribers (email) VALUES (?)`).run('early@treadlab.store');
+    seedFlashSalesIfEmpty(db);
   });
 
   return { seeded: true };

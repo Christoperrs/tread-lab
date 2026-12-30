@@ -7,6 +7,7 @@ export default function AccountModal({
   user,
   onClose,
   onAuthChange,
+  onOpenAdminStudio,
   onCatalogMutated,
   onNotify,
 }) {
@@ -32,24 +33,6 @@ export default function AccountModal({
   const [myOrders, setMyOrders] = useState([]);
   const [profile, setProfile] = useState({ fullName: '', phone: '', defaultAddress: '' });
 
-  // Admin state
-  const [adminData, setAdminData] = useState(null);
-  const [adminOrders, setAdminOrders] = useState([]);
-  const [waitlist, setWaitlist] = useState([]);
-  const [adminSubTab, setAdminSubTab] = useState('orders');
-  const [stockDrafts, setStockDrafts] = useState({});
-  const [newDrop, setNewDrop] = useState({
-    name: '',
-    category: 'Runners',
-    price: '142',
-    tint: '#4ba3c7',
-    colorName: 'Chalk',
-    colorHex: '#f3f1ec',
-    imageUrl: '/images/shoes/runner-chalk.jpg',
-    blurb: '',
-    initialStock: '8',
-  });
-
   useEffect(() => {
     if (!open) return;
     setErr('');
@@ -60,8 +43,7 @@ export default function AccountModal({
         phone: user.phone || '',
         defaultAddress: user.defaultAddress || '',
       });
-      if (initialTab === 'admin' && user.role === 'admin') setTab('admin');
-      else if (initialTab === 'track') setTab('track');
+      if (initialTab === 'track') setTab('track');
       else setTab('orders');
     } else {
       setTab(initialTab === 'track' ? 'track' : initialTab === 'signup' ? 'signup' : 'signin');
@@ -69,15 +51,11 @@ export default function AccountModal({
   }, [open, user, initialTab]);
 
   useEffect(() => {
-    if (!open || !user) return;
-    if (tab === 'orders') {
-      api
-        .getOrders()
-        .then((r) => setMyOrders(r.orders || []))
-        .catch(() => setMyOrders([]));
-    } else if (tab === 'admin' && user.role === 'admin') {
-      loadAdmin();
-    }
+    if (!open || !user || tab !== 'orders') return;
+    api
+      .getOrders()
+      .then((r) => setMyOrders(r.orders || []))
+      .catch(() => setMyOrders([]));
   }, [open, user, tab]);
 
   useEffect(() => {
@@ -88,30 +66,6 @@ export default function AccountModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-
-  const loadAdmin = async () => {
-    try {
-      const [ov, ord, wl] = await Promise.all([
-        api.adminOverview(),
-        api.adminOrders(),
-        api.adminWaitlist(),
-      ]);
-      setAdminData(ov);
-      setAdminOrders(ord.orders || []);
-      setWaitlist(wl.subscribers || []);
-      const drafts = {};
-      for (const p of ov.inventory || []) {
-        for (const v of p.variants || []) {
-          for (const s of v.sizes || []) {
-            drafts[s.id] = s.stock;
-          }
-        }
-      }
-      setStockDrafts(drafts);
-    } catch (e) {
-      setErr(e.message);
-    }
-  };
 
   if (!open) return null;
 
@@ -124,7 +78,12 @@ export default function AccountModal({
       const res = await api.login(loginEmail.trim(), loginPassword);
       await onAuthChange(res.user);
       onNotify?.(`Welcome back, ${res.user.fullName}`);
-      setTab(res.user.role === 'admin' ? 'admin' : 'orders');
+      if (res.user.role === 'admin') {
+        onClose();
+        onOpenAdminStudio?.();
+      } else {
+        setTab('orders');
+      }
     } catch (ex) {
       setErr(ex.message);
     } finally {
@@ -153,7 +112,6 @@ export default function AccountModal({
     await api.logout();
     await onAuthChange(null);
     setMyOrders([]);
-    setAdminData(null);
     setTab('signin');
     onNotify?.('Signed out');
   };
@@ -202,58 +160,10 @@ export default function AccountModal({
     }
   };
 
-  const handleStatusChange = async (orderId, status) => {
-    setErr('');
-    try {
-      await api.adminUpdateOrderStatus(orderId, status);
-      await loadAdmin();
-      onCatalogMutated?.();
-      onNotify?.(`Order status updated to ${status}`);
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  };
-
-  const handleSaveStock = async (sizeId) => {
-    const val = Number(stockDrafts[sizeId]);
-    if (!Number.isInteger(val) || val < 0) return;
-    try {
-      await api.adminUpdateStock(sizeId, val);
-      await loadAdmin();
-      onCatalogMutated?.();
-      onNotify?.('Stock count updated');
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  };
-
-  const handleCreateProduct = async (e) => {
-    e.preventDefault();
-    setErr('');
-    setOk('');
-    try {
-      await api.adminCreateProduct({
-        ...newDrop,
-        price: Number(newDrop.price),
-        initialStock: Number(newDrop.initialStock),
-      });
-      setOk(`Created "${newDrop.name}" and added to the live shop!`);
-      setNewDrop({
-        ...newDrop,
-        name: '',
-        blurb: '',
-      });
-      await loadAdmin();
-      onCatalogMutated?.();
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  };
-
   return (
-    <div className="sheet-box" role="dialog" aria-modal="true" aria-label="Account and store manager">
+    <div className="sheet-box" role="dialog" aria-modal="true" aria-label="Account">
       <div className="sheet-veil" onClick={onClose} />
-      <div className={`sheet${tab === 'admin' ? ' wide' : ''}`}>
+      <div className="sheet">
         <div className="sheet-head">
           <div>
             <h2>{user ? user.fullName : 'Account'}</h2>
@@ -265,6 +175,25 @@ export default function AccountModal({
         </div>
 
         <div className="sheet-body">
+          {user?.role === 'admin' && (
+            <div className="admin-cta-banner">
+              <div>
+                <b>Admin Studio</b>
+                <span>Manage products, flash sales, promos, orders, and reviews.</span>
+              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  onClose();
+                  onOpenAdminStudio?.();
+                }}
+              >
+                Open Studio →
+              </button>
+            </div>
+          )}
+
           <div className="sheet-tabs" role="tablist">
             {!user ? (
               <>
@@ -289,11 +218,6 @@ export default function AccountModal({
                 <button type="button" role="tab" aria-selected={tab === 'track'} onClick={() => { setTab('track'); setErr(''); }}>
                   Track order
                 </button>
-                {user.role === 'admin' && (
-                  <button type="button" role="tab" aria-selected={tab === 'admin'} onClick={() => { setTab('admin'); setErr(''); }}>
-                    Store Manager
-                  </button>
-                )}
                 <button type="button" onClick={handleLogout} style={{ marginLeft: 'auto' }}>
                   Sign out
                 </button>
@@ -578,227 +502,6 @@ export default function AccountModal({
                     </div>
                   </div>
                 ))
-              )}
-            </div>
-          )}
-
-          {tab === 'admin' && user?.role === 'admin' && adminData && (
-            <div>
-              <div className="metrics-grid">
-                <div className="metric-card">
-                  <small>Revenue</small>
-                  <b>{formatMoney(adminData.revenue)}</b>
-                </div>
-                <div className="metric-card">
-                  <small>Orders</small>
-                  <b>{adminData.totalOrders}</b>
-                </div>
-                <div className="metric-card">
-                  <small>Customers</small>
-                  <b>{adminData.customers}</b>
-                </div>
-                <div className="metric-card">
-                  <small>Waitlist</small>
-                  <b>{adminData.waitlistCount}</b>
-                </div>
-              </div>
-
-              <div className="sheet-tabs">
-                <button type="button" aria-selected={adminSubTab === 'orders'} onClick={() => setAdminSubTab('orders')}>
-                  Orders ({adminOrders.length})
-                </button>
-                <button type="button" aria-selected={adminSubTab === 'inventory'} onClick={() => setAdminSubTab('inventory')}>
-                  Inventory ({adminData.lowStock.length} low)
-                </button>
-                <button type="button" aria-selected={adminSubTab === 'new'} onClick={() => setAdminSubTab('new')}>
-                  + New shoe drop
-                </button>
-                <button type="button" aria-selected={adminSubTab === 'waitlist'} onClick={() => setAdminSubTab('waitlist')}>
-                  Waitlist ({waitlist.length})
-                </button>
-              </div>
-
-              {adminSubTab === 'orders' && (
-                <div className="order-list">
-                  {adminOrders.map((o) => (
-                    <div key={o.id} className="order-card">
-                      <div className="order-top">
-                        <div>
-                          <b>{o.orderNumber}</b> · {o.customerName}{' '}
-                          <span style={{ color: '#6b6863', fontSize: '12.5px' }}>({o.customerEmail})</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <span className={`status-pill ${o.status}`}>{o.status}</span>
-                          <select
-                            aria-label={`Change status for ${o.orderNumber}`}
-                            value={o.status}
-                            onChange={(e) => handleStatusChange(o.id, e.target.value)}
-                            style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid #cfccc6' }}
-                          >
-                            <option value="processing">processing</option>
-                            <option value="shipped">shipped</option>
-                            <option value="delivered">delivered</option>
-                            <option value="cancelled">cancelled</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '13px', color: '#55514c' }}>
-                        {o.items.map((it) => `${it.productName} ${it.colorName} EU ${it.sizeLabel} ×${it.quantity}`).join(' · ')} — <b>{formatMoney(o.total)}</b>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {adminSubTab === 'inventory' && (
-                <div className="inv-table">
-                  {(adminData.inventory || []).map((prod) =>
-                    prod.variants.map((v) => (
-                      <div key={v.id} className="inv-row">
-                        <div className="inv-head">
-                          <span>
-                            <b>{prod.name}</b> · {v.colorName} ({prod.category})
-                          </span>
-                          <span>{formatMoney(prod.price)}</span>
-                        </div>
-                        <div className="inv-sizes">
-                          {v.sizes.map((s) => (
-                            <div key={s.id} className="inv-size-chip">
-                              <span>EU {s.sizeLabel}</span>
-                              <input
-                                type="number"
-                                min="0"
-                                aria-label={`${prod.name} ${v.colorName} EU ${s.sizeLabel} stock`}
-                                value={stockDrafts[s.id] ?? s.stock}
-                                onChange={(e) =>
-                                  setStockDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))
-                                }
-                              />
-                              <button
-                                type="button"
-                                style={{
-                                  border: 0,
-                                  background: '#121212',
-                                  color: '#fff',
-                                  borderRadius: '6px',
-                                  padding: '4px 8px',
-                                  cursor: 'pointer',
-                                  fontSize: '11px',
-                                }}
-                                onClick={() => handleSaveStock(s.id)}
-                              >
-                                Save
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {adminSubTab === 'new' && (
-                <form className="form-grid" onSubmit={handleCreateProduct}>
-                  <div className="form-row-2">
-                    <div className="field">
-                      <label htmlFor="nd-name">Model name</label>
-                      <input
-                        id="nd-name"
-                        required
-                        value={newDrop.name}
-                        onChange={(e) => setNewDrop({ ...newDrop, name: e.target.value })}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="nd-cat">Category</label>
-                      <select
-                        id="nd-cat"
-                        value={newDrop.category}
-                        onChange={(e) => setNewDrop({ ...newDrop, category: e.target.value })}
-                      >
-                        <option value="Runners">Runners</option>
-                        <option value="Court">Court</option>
-                        <option value="Trail">Trail</option>
-                        <option value="Slides">Slides</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="form-row-2">
-                    <div className="field">
-                      <label htmlFor="nd-price">Price ($)</label>
-                      <input
-                        id="nd-price"
-                        type="number"
-                        min="1"
-                        required
-                        value={newDrop.price}
-                        onChange={(e) => setNewDrop({ ...newDrop, price: e.target.value })}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="nd-stock">Initial stock per EU size</label>
-                      <input
-                        id="nd-stock"
-                        type="number"
-                        min="0"
-                        required
-                        value={newDrop.initialStock}
-                        onChange={(e) => setNewDrop({ ...newDrop, initialStock: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div className="form-row-2">
-                    <div className="field">
-                      <label htmlFor="nd-color">Colorway name</label>
-                      <input
-                        id="nd-color"
-                        required
-                        value={newDrop.colorName}
-                        onChange={(e) => setNewDrop({ ...newDrop, colorName: e.target.value })}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="nd-img">Studio photo preset</label>
-                      <select
-                        id="nd-img"
-                        value={newDrop.imageUrl}
-                        onChange={(e) => setNewDrop({ ...newDrop, imageUrl: e.target.value })}
-                      >
-                        <option value="/images/shoes/runner-chalk.jpg">Apex Runner Chalk</option>
-                        <option value="/images/shoes/runner-tomato.jpg">Apex Runner Tomato</option>
-                        <option value="/images/shoes/court-cobalt.jpg">Court Low Cobalt</option>
-                        <option value="/images/shoes/trail-cream.jpg">Ridge Trail Cream</option>
-                        <option value="/images/shoes/high-sand.jpg">Varsity High Sand</option>
-                        <option value="/images/shoes/slide-bone.jpg">Cloud Slide Bone</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="nd-blurb">Description</label>
-                    <textarea
-                      id="nd-blurb"
-                      required
-                      minLength={10}
-                      value={newDrop.blurb}
-                      onChange={(e) => setNewDrop({ ...newDrop, blurb: e.target.value })}
-                    />
-                  </div>
-                  <button type="submit" className="btn">
-                    Publish shoe drop
-                  </button>
-                </form>
-              )}
-
-              {adminSubTab === 'waitlist' && (
-                <div className="summary-card">
-                  {waitlist.map((w) => (
-                    <div key={w.id} className="summary-row">
-                      <span>{w.email}</span>
-                      <span>{new Date(w.createdAt).toLocaleDateString()}</span>
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
           )}

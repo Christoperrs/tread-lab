@@ -159,8 +159,9 @@ html.locked body {
 
 .top nav:not(.menu) {
   color: #4a4744;
-  gap: 42px;
+  gap: 30px;
   font-size: 14.5px;
+  white-space: nowrap;
   display: flex;
 }
 

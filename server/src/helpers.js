@@ -14,6 +14,119 @@ export function getNextFriday6pmIso() {
   return target.toISOString();
 }
 
+export function isFlashSaleCurrentlyActive(row, nowMs = Date.now()) {
+  if (!row || !row.active) return false;
+  const starts = new Date(row.starts_at).getTime();
+  const ends = new Date(row.ends_at).getTime();
+  if (Number.isFinite(starts) && nowMs < starts) return false;
+  if (Number.isFinite(ends) && nowMs >= ends) return false;
+  if (row.claimed >= row.quota) return false;
+  return true;
+}
+
+export function getActiveFlashSalesMap(db) {
+  const nowMs = Date.now();
+  const rows = db
+    .prepare('SELECT * FROM flash_sales WHERE active = 1 ORDER BY id DESC')
+    .all();
+  const map = new Map();
+  for (const r of rows) {
+    if (!isFlashSaleCurrentlyActive(r, nowMs)) continue;
+    if (!map.has(r.product_id)) {
+      map.set(r.product_id, {
+        id: r.id,
+        productId: r.product_id,
+        title: r.title,
+        discountPercent: r.discount_percent,
+        flashPrice: Number(r.flash_price),
+        quota: r.quota,
+        claimed: r.claimed,
+        remaining: Math.max(0, r.quota - r.claimed),
+        startsAt: r.starts_at,
+        endsAt: r.ends_at,
+        active: Boolean(r.active),
+      });
+    }
+  }
+  return map;
+}
+
+export function hydrateFlashSales(db, { includeInactive = false } = {}) {
+  const nowMs = Date.now();
+  const where = includeInactive ? '' : 'WHERE fs.active = 1';
+  const rows = db
+    .prepare(
+      `SELECT fs.*, p.name AS product_name, p.slug AS product_slug, p.category,
+              p.price AS original_price, p.tint,
+              (SELECT id FROM product_variants pv WHERE pv.product_id = p.id ORDER BY pv.sort_order ASC LIMIT 1) AS primary_variant_id,
+              (SELECT color_name FROM product_variants pv WHERE pv.product_id = p.id ORDER BY pv.sort_order ASC LIMIT 1) AS primary_color_name,
+              (SELECT image_url FROM product_variants pv WHERE pv.product_id = p.id ORDER BY pv.sort_order ASC LIMIT 1) AS primary_image_url
+       FROM flash_sales fs
+       JOIN products p ON p.id = fs.product_id
+       ${where}
+       ORDER BY fs.id DESC`
+    )
+    .all();
+
+  const getSizes = db.prepare('SELECT id, size_label, stock FROM variant_sizes WHERE variant_id = ? ORDER BY size_label ASC');
+
+  const mapped = rows.map((r) => {
+    const isLive = isFlashSaleCurrentlyActive(r, nowMs);
+    const isExpired = new Date(r.ends_at).getTime() <= nowMs;
+    return {
+      id: r.id,
+      productId: r.product_id,
+      productName: r.product_name,
+      productSlug: r.product_slug,
+      category: r.category,
+      tint: r.tint,
+      title: r.title,
+      discountPercent: r.discount_percent,
+      originalPrice: Number(r.original_price),
+      flashPrice: Number(r.flash_price),
+      quota: r.quota,
+      claimed: r.claimed,
+      remaining: Math.max(0, r.quota - r.claimed),
+      startsAt: r.starts_at,
+      endsAt: r.ends_at,
+      active: Boolean(r.active),
+      isLive,
+      isExpired,
+      primaryVariantId: r.primary_variant_id,
+      primaryColorName: r.primary_color_name,
+      primaryImageUrl: r.primary_image_url,
+      sizes: r.primary_variant_id
+        ? getSizes.all(r.primary_variant_id).map((s) => ({
+            id: s.id,
+            sizeLabel: s.size_label,
+            stock: s.stock,
+          }))
+        : [],
+    };
+  });
+
+  return includeInactive ? mapped : mapped.filter((x) => x.isLive);
+}
+
+export function hydrateActivePromos(db) {
+  const nowMs = Date.now();
+  return db
+    .prepare('SELECT * FROM promo_codes WHERE active = 1 ORDER BY id ASC')
+    .all()
+    .filter((p) => {
+      if (p.expires_at && new Date(p.expires_at).getTime() <= nowMs) return false;
+      if (p.max_uses != null && p.used_count >= p.max_uses) return false;
+      return true;
+    })
+    .map((p) => ({
+      code: p.code,
+      discountType: p.discount_type,
+      discountValue: Number(p.discount_value),
+      minSubtotal: Number(p.min_subtotal),
+      description: p.description,
+    }));
+}
+
 export function hydrateProducts(db, filter = {}) {
   const conditions = [];
   const params = [];
@@ -45,6 +158,7 @@ export function hydrateProducts(db, filter = {}) {
     .prepare('SELECT * FROM product_variants ORDER BY sort_order ASC, id ASC')
     .all();
   const sizes = db.prepare('SELECT * FROM variant_sizes ORDER BY size_label ASC').all();
+  const flashMap = getActiveFlashSalesMap(db);
 
   const sizesByVariant = new Map();
   for (const s of sizes) {
@@ -73,26 +187,34 @@ export function hydrateProducts(db, filter = {}) {
     });
   }
 
-  return products.map((p) => ({
-    id: p.id,
-    slug: p.slug,
-    dropIndex: p.drop_index,
-    name: p.name,
-    category: p.category,
-    price: Number(p.price),
-    tint: p.tint,
-    badge: p.badge,
-    blurb: p.blurb,
-    rating: Number(Number(p.rating).toFixed(1)),
-    reviewCount: p.review_count,
-    isFeaturedHero: Boolean(p.is_featured_hero),
-    isFeaturedTry: Boolean(p.is_featured_try),
-    sortOrder: p.sort_order,
-    variants: variantsByProduct.get(p.id) || [],
-  }));
+  return products.map((p) => {
+    const flash = flashMap.get(p.id) || null;
+    const originalPrice = Number(p.price);
+    const effectivePrice = flash ? flash.flashPrice : originalPrice;
+    return {
+      id: p.id,
+      slug: p.slug,
+      dropIndex: p.drop_index,
+      name: p.name,
+      category: p.category,
+      originalPrice,
+      price: effectivePrice,
+      flashSale: flash,
+      tint: p.tint,
+      badge: p.badge,
+      blurb: p.blurb,
+      rating: Number(Number(p.rating).toFixed(1)),
+      reviewCount: p.review_count,
+      isFeaturedHero: Boolean(p.is_featured_hero),
+      isFeaturedTry: Boolean(p.is_featured_try),
+      sortOrder: p.sort_order,
+      variants: variantsByProduct.get(p.id) || [],
+    };
+  });
 }
 
 export function hydrateLookbook(db) {
+  const flashMap = getActiveFlashSalesMap(db);
   return db
     .prepare(
       `SELECT l.*, v.slug AS variant_slug, v.color_name, v.image_url AS variant_image,
@@ -103,26 +225,30 @@ export function hydrateLookbook(db) {
        ORDER BY l.sort_order ASC, l.id ASC`
     )
     .all()
-    .map((row) => ({
-      id: row.id,
-      code: row.code,
-      layoutClass: row.layout_class,
-      timeLabel: row.time_label,
-      title: row.title,
-      caption: row.caption,
-      imageUrl: row.image_url,
-      dotLeft: row.dot_left,
-      dotTop: row.dot_top,
-      variantId: row.variant_id,
-      variantSlug: row.variant_slug,
-      colorName: row.color_name,
-      variantImage: row.variant_image,
-      productId: row.product_id,
-      productSlug: row.product_slug,
-      productName: row.product_name,
-      price: Number(row.price),
-      tint: row.tint,
-    }));
+    .map((row) => {
+      const flash = flashMap.get(row.product_id) || null;
+      return {
+        id: row.id,
+        code: row.code,
+        layoutClass: row.layout_class,
+        timeLabel: row.time_label,
+        title: row.title,
+        caption: row.caption,
+        imageUrl: row.image_url,
+        dotLeft: row.dot_left,
+        dotTop: row.dot_top,
+        variantId: row.variant_id,
+        variantSlug: row.variant_slug,
+        colorName: row.color_name,
+        variantImage: row.variant_image,
+        productId: row.product_id,
+        productSlug: row.product_slug,
+        productName: row.product_name,
+        originalPrice: Number(row.price),
+        price: flash ? flash.flashPrice : Number(row.price),
+        tint: row.tint,
+      };
+    });
 }
 
 export function hydrateReviews(db, productId = null) {
@@ -173,6 +299,7 @@ export function getOrCreateCart(db, { userId, sessionId }) {
 }
 
 export function hydrateCart(db, cartId) {
+  const flashMap = getActiveFlashSalesMap(db);
   const rows = db
     .prepare(
       `SELECT ci.id, ci.variant_id, ci.size_label, ci.quantity,
@@ -190,10 +317,16 @@ export function hydrateCart(db, cartId) {
     .all(cartId);
 
   let subtotal = 0;
+  let flashSavings = 0;
   let itemCount = 0;
   const items = rows.map((r) => {
-    const lineTotal = Number((Number(r.price) * r.quantity).toFixed(2));
+    const flash = flashMap.get(r.product_id) || null;
+    const originalUnitPrice = Number(r.price);
+    const unitPrice = flash ? flash.flashPrice : originalUnitPrice;
+    const lineTotal = Number((unitPrice * r.quantity).toFixed(2));
+    const lineSavings = Number(((originalUnitPrice - unitPrice) * r.quantity).toFixed(2));
     subtotal += lineTotal;
+    flashSavings += lineSavings;
     itemCount += r.quantity;
     return {
       id: r.id,
@@ -207,7 +340,11 @@ export function hydrateCart(db, cartId) {
       sizeLabel: r.size_label,
       imageUrl: r.image_url,
       tint: r.tint,
-      unitPrice: Number(r.price),
+      originalUnitPrice,
+      unitPrice,
+      flashSaleId: flash ? flash.id : null,
+      flashDiscountPercent: flash ? flash.discountPercent : 0,
+      flashRemaining: flash ? flash.remaining : null,
       quantity: r.quantity,
       stock: r.stock,
       lineTotal,
@@ -215,6 +352,7 @@ export function hydrateCart(db, cartId) {
   });
 
   subtotal = Number(subtotal.toFixed(2));
+  flashSavings = Number(flashSavings.toFixed(2));
   const remainingForFreeShipping = Number(
     Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal).toFixed(2)
   );
@@ -224,6 +362,7 @@ export function hydrateCart(db, cartId) {
     items,
     itemCount,
     subtotal,
+    flashSavings,
     shippingCost,
     freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
     remainingForFreeShipping,
@@ -272,7 +411,15 @@ export function evaluatePromo(db, rawCode, subtotal) {
     .get(code);
 
   if (!promo) {
-    return { valid: false, error: `Promo code "${code}" is invalid or expired.`, status: 404 };
+    return { valid: false, error: `Promo code "${code}" is invalid or inactive.`, status: 404 };
+  }
+
+  if (promo.expires_at && new Date(promo.expires_at).getTime() <= Date.now()) {
+    return { valid: false, error: `Promo code "${promo.code}" has expired.`, status: 400 };
+  }
+
+  if (promo.max_uses != null && promo.used_count >= promo.max_uses) {
+    return { valid: false, error: `Promo code "${promo.code}" has reached its usage limit.`, status: 400 };
   }
 
   if (subtotal < Number(promo.min_subtotal)) {
@@ -330,6 +477,7 @@ export function hydrateOrders(db, whereClause = '', params = []) {
       id: it.id,
       productId: it.product_id,
       variantId: it.variant_id,
+      flashSaleId: it.flash_sale_id || null,
       productName: it.product_name,
       colorName: it.color_name,
       sizeLabel: it.size_label,
@@ -342,13 +490,29 @@ export function hydrateOrders(db, whereClause = '', params = []) {
 }
 
 export function restoreOrderStock(db, orderId) {
-  const items = db.prepare('SELECT variant_id, size_label, quantity FROM order_items WHERE order_id = ?').all(orderId);
-  const inc = db.prepare(
+  const order = db.prepare('SELECT promo_code FROM orders WHERE id = ?').get(orderId);
+  const items = db
+    .prepare('SELECT variant_id, size_label, quantity, flash_sale_id FROM order_items WHERE order_id = ?')
+    .all(orderId);
+  const incStock = db.prepare(
     'UPDATE variant_sizes SET stock = stock + ? WHERE variant_id = ? AND size_label = ?'
   );
+  const decFlash = db.prepare(
+    'UPDATE flash_sales SET claimed = MAX(0, claimed - ?) WHERE id = ?'
+  );
+
   for (const it of items) {
     if (it.variant_id) {
-      inc.run(it.quantity, it.variant_id, it.size_label);
+      incStock.run(it.quantity, it.variant_id, it.size_label);
     }
+    if (it.flash_sale_id) {
+      decFlash.run(it.quantity, it.flash_sale_id);
+    }
+  }
+
+  if (order?.promo_code) {
+    db.prepare('UPDATE promo_codes SET used_count = MAX(0, used_count - 1) WHERE UPPER(code) = ?').run(
+      String(order.promo_code).toUpperCase()
+    );
   }
 }

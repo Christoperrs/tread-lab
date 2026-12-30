@@ -1,60 +1,54 @@
 # TREAD LAB. — Full-Stack Sneaker Drop E-Commerce
 
-Rekonstruksi penuh desain editorial **Field Day** (`smartduke.studio/demo/fieldday`) yang di-retheme menjadi brand sepatu *limited drop* (**TREAD LAB.**) lengkap dengan frontend **React.js (Vite + React 19 + GSAP/ScrollTrigger/Flip + Lenis + custom semantic CSS)** dan backend **Node.js (Express + SQLite bawaan `node:sqlite`)** siap pakai untuk operasional e-commerce.
+Rekonstruksi penuh desain editorial **Field Day** (`smartduke.studio/demo/fieldday`) yang di-retheme menjadi brand sepatu *limited drop* (**TREAD LAB.**) lengkap dengan frontend **React.js (Vite + React 19 + GSAP/ScrollTrigger/Flip + Lenis + custom semantic CSS)**, backend **Node.js (Express.js + Zod + `node:sqlite`)**, fitur **Flash Sale**, **Promo Codes**, **CRUD penuh**, dan **Admin Studio** full-page yang seragam secara visual.
 
-## Mengapa Node.js (Express) + SQLite? (Node vs Go)
-- **Node.js + Express** dipilih karena satu bahasa (JavaScript/TypeScript) dengan React.js frontend, validasi skema cepat (`zod`), ekosistem e-commerce/payment SDK matang (Midtrans, Xendit, Stripe), dan pengembangan iteratif jauh lebih cepat untuk toko skala UMKM–menengah.
-- **Kapan memilih Go?** Gunakan Go jika suatu saat trafik flash-sale *drop* sangat masif (puluhan ribu request checkout per detik) atau ingin binary deployment super kecil dengan efisiensi CPU/RAM ekstrem. Untuk kebutuhan lokal hingga produksi normal, **Node.js + SQLite (atau PostgreSQL saat scale)** sudah sangat optimal dan mudah di-maintain.
+## Mengapa Node.js (Express.js) + SQLite?
+- **Node.js + Express.js** dipilih karena satu bahasa (JavaScript) dengan React.js, validasi input cepat (`zod`), ekosistem payment/shipping SDK lengkap (Midtrans, Xendit, Stripe), dan pengembangan iteratif yang cepat untuk fitur CRUD e-commerce.
+- Untuk skala produksi tinggi (mis. *flash sale* puluhan ribu checkout bersamaan), arsitektur ini mudah ditingkatkan ke **PostgreSQL + Redis queue** (atau dipindah ke **Go / Fastify / NestJS**).
 
-## Arsitektur & Fitur
-- **Frontend (`client/`)**:
-  - `Preloader` counter `000 → 100` dengan `clip-path` wipe & custom cursor `View` desktop
-  - Fixed glass header + full-screen mobile curtain menu
-  - **Sticky Hero 3-Fase (`480vh`)**: teks raksasa bermask foto *Ken Burns* (`TREAD LAB`), headline reveal + 2 speech tags + 8 kartu sepatu melengkung, serta showcase produk unggulan dengan switcher thumbnail
-  - **Try-It-On Showcase (`340vh`)**: 3 *colorway* **Apex Runner** (`Chalk`, `Tomato`, `Sky`) dengan transisi diagonal `clip-path` & warna latar dinamis
-  - **Editorial Lookbook**: grid asimetris 12 kolom (`09:00`–`20:15`) dengan *parallax reveal* & *hotspot dots* yang bisa diklik langsung ke quick-view
-  - **Horizontal Pinned Drop Gallery**: 7 siluet (`01`–`07`) bergeser horizontal via GSAP ScrollTrigger pin
-  - **Filterable Product Grid (`#shop`)**: 10 SKU sepatu (`Runners`, `Court`, `Trail`, `Slides`) dengan transisi **GSAP Flip**, efek 3D tilt, dan quick-add
-  - **Sticky Stacking Reviews** + modal *Write a review* terhubung ke DB
-  - **Marquee Ticker** (dengan tombol Pause/Play), countdown drop Jumat 18:00, dan form **Waitlist**
-  - **Bag Drawer** (progress bar gratis ongkir `$200`, kode promo, stepper jumlah, hapus item), **Checkout Modal** dengan tanda terima order, **Account/Orders/Track Order/Store Manager (Admin)**, dan **Size Guide/Shipping/Returns** modal
-- **Backend (`server/`)**:
-  - `node:sqlite` (WAL mode + Foreign Keys + transaksi atomik `BEGIN IMMEDIATE`)
-  - Auth `scrypt` + `timingSafeEqual` + HMAC-SHA256 JWT `httpOnly` cookie + penggabungan keranjang guest ke akun saat login/register
-  - Validasi stok per ukuran EU (`40–44`) saat tambah keranjang & checkout; pembatalan order otomatis mengembalikan stok
+## Fitur Lengkap
+- **Storefront Editorial (`client/`)**:
+  - Preloader counter `000 → 100`, custom cursor `View` desktop, fixed glass header (`Home`, `Flash Sale`, `Shop`, `Lookbook`, `Drops`, `Reviews`, shortcut `Admin`, Account, Bag) + mobile curtain menu
+  - **Sticky Hero 3-Fase (`480vh`)**: masked photo letters *Ken Burns* (`TREAD LAB`), `Made for OFF DAYS` + kipas 6 kartu sepatu, dan showcase produk unggulan
+  - **Try-It-On Showcase (`340vh`)**: 3 *colorway* **Apex Runner** (`Chalk`, `Tomato`, `Sky`) dengan transisi diagonal `clip-path`
+  - **Editorial Lookbook** (`09:00`–`20:15`) dengan *hotspot dots* interaktif + **Horizontal Pinned Drop Gallery** (`01`–`07`)
+  - **Flash Sale (`#flash-sale`)**: countdown live (`HR`, `MIN`, `SEC`), badge diskon `−20% / −25%`, harga coret, kuota & progress bar *claimed*, serta klaim langsung ke keranjang
+  - **Shop Grid (`#shop`)**: filter (`All`, `Flash Sale`, `Runners`, `Court`, `Trail`, `Slides`) dengan transisi **GSAP Flip**, pencarian model/warna, sort harga/rating, 3D tilt, dan quick-add
+  - **Bag Drawer & Checkout**: progress bar gratis ongkir `\$200`, tampilan *Flash savings*, chip kode promo sekali klik (`OFFDAY20`, `FIRSTDROP`), validasi batas pemakaian & tanggal kedaluwarsa, checkout transaksi atomik, dan struk order
+  - **Sticky Reviews Stack** (+ tulis ulasan), **Marquee** (dengan kontrol *Pause/Play*), countdown *Next Drop*, waitlist, dan footer membulat ber-wordmark outline
+- **Admin Studio (`#admin`) — Full-Page & Seragam**:
+  - Menggunakan palet, font (`Outfit`), radius (`22–26px`), dan pill (`999px`) yang identik dengan storefront
+  - **Overview**: Omzet, jumlah pesanan, Flash Sale aktif, waitlist, alert stok menipis (`+5 restock` cepat), dan pesanan terbaru
+  - **Products CRUD**: Tambah rilis baru, **Edit** model/harga/badge/deskripsi, **Hapus** produk, tambah/hapus varian warna (*colorway*), dan edit stok per ukuran EU (`40–44`)
+  - **Flash Sales CRUD**: Luncurkan flash sale baru, edit diskon/kuota, perpanjang `+6h`, Pause/Activate, dan hapus
+  - **Promos CRUD**: Buat kode promo (`%` atau `\$`), minimum belanja, batas pemakaian, tanggal kedaluwarsa, Disable/Enable, edit, dan hapus
+  - **Orders**: Filter status, ubah status (`processing`, `shipped`, `delivered`, `cancelled`) — pembatalan otomatis mengembalikan stok, kuota flash sale, & kuota promo
+  - **Customers, Waitlist & Reviews**: Ringkasan belanja customer, kelola waitlist, serta moderasi/hapus ulasan (otomatis hitung ulang rating)
 
 ## Akun Demo & Kode Promo
+- **Admin (Admin Studio)**: `admin@treadlab.store` / `Admin123!`
 - **Customer**: `maya@treadlab.store` / `Customer123!` (riwayat order `TL-2026-1001`)
-- **Admin (Store Manager)**: `admin@treadlab.store` / `Admin123!`
-- **Kode Promo Aktif**:
-  - `OFFDAY20` — diskon 20% (min. subtotal `$100`)
-  - `FIRSTDROP` — potongan `$15` (min. subtotal `$75`)
+- **Kode Promo**: `OFFDAY20` (`20%` min. `\$100`) & `FIRSTDROP` (`\$15` min. `\$75`)
 
 ## Menjalankan di Lokal
-Membutuhkan **Node.js >= 22** (untuk `node:sqlite` bawaan tanpa kompilasi native).
+Membutuhkan **Node.js ≥ 22** (untuk `node:sqlite` bawaan tanpa kompilasi native).
 
 ```bash
-# 1. Install dependencies server & client
 npm run install:all
-
-# 2. (Opsional) Jalankan integration test API
-npm run test:api
-
-# 3. Mode pengembangan (API :4000 + Vite :5173)
-npm run dev
-
-# 4. Build produksi & jalankan single-server (:4000)
-npm run build
-npm start
+npm run test:api     # Jalankan integration test API
+npm run dev          # Mode pengembangan (API :4000 + Vite :5173)
+# atau build produksi dalam satu server:
+npm run build && npm start
 ```
 
 ## Ringkasan API Endpoints
-- `GET /api/storefront`, `GET /api/products`, `GET /api/products/:slug`
-- `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:id`, `DELETE /api/cart/items/:id`
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PATCH /api/auth/me`
-- `POST /api/promos/validate`, `POST /api/orders`, `GET /api/orders`, `PATCH /api/orders/:id/cancel`
-- `GET /api/reviews`, `POST /api/reviews`, `POST /api/waitlist`
-- Admin (`role === 'admin'`): `GET /api/admin/overview`, `GET /api/admin/orders`, `PATCH /api/admin/orders/:id/status`, `PATCH /api/admin/inventory/:sizeId`, `POST /api/admin/products`, `GET /api/admin/waitlist`
-
-## Skema Database SQLite (`server/data/treadlab.db`)
-`users`, `products`, `product_variants`, `variant_sizes`, `carts`, `cart_items`, `promo_codes`, `orders`, `order_items`, `reviews`, `lookbook_spots`, `waitlist_subscribers`.
+- **Publik**: `GET /api/storefront`, `GET /api/flash-sales`, `GET /api/products`, `GET /api/products/:slug`, `GET /api/reviews`, `POST /api/reviews`, `POST /api/waitlist`
+- **Cart & Orders**: `GET/POST /api/cart`, `PATCH/DELETE /api/cart/items/:id`, `POST /api/promos/validate`, `POST/GET /api/orders`, `PATCH /api/orders/:id/cancel`
+- **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET/PATCH /api/auth/me`
+- **Admin CRUD (`role === 'admin'`)**:
+  - `GET /api/admin/overview`
+  - `POST /api/admin/products`, `PATCH/DELETE /api/admin/products/:id`, `POST /api/admin/products/:id/variants`, `DELETE /api/admin/variants/:variantId`, `PATCH /api/admin/inventory/:sizeId`
+  - `GET/POST /api/admin/flash-sales`, `PATCH/DELETE /api/admin/flash-sales/:id`
+  - `GET/POST /api/admin/promos`, `PATCH/DELETE /api/admin/promos/:id`
+  - `GET /api/admin/orders`, `PATCH /api/admin/orders/:id/status`
+  - `GET /api/admin/customers`, `GET /api/admin/reviews`, `DELETE /api/admin/reviews/:id`, `GET /api/admin/waitlist`, `DELETE /api/admin/waitlist/:id`

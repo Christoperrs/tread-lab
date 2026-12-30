@@ -4,6 +4,7 @@ import { api, formatMoney } from '../api.js';
 export default function BagDrawer({
   open,
   cart,
+  activePromos = [],
   appliedPromo,
   onApplyPromo,
   onClearPromo,
@@ -28,6 +29,7 @@ export default function BagDrawer({
 
   const items = cart?.items || [];
   const subtotal = Number(cart?.subtotal || 0);
+  const flashSavings = Number(cart?.flashSavings || 0);
   const threshold = Number(cart?.freeShippingThreshold || 200);
   const remaining = Number(cart?.remainingForFreeShipping ?? threshold);
   const pct = Number(cart?.freeShippingProgress || 0);
@@ -35,14 +37,15 @@ export default function BagDrawer({
   const discount = appliedPromo && subtotal >= 0 ? Math.min(subtotal, Number(appliedPromo.discount || 0)) : 0;
   const grandTotal = Math.max(0, Number((subtotal - discount + shipping).toFixed(2)));
 
-  const handlePromo = async (e) => {
-    e.preventDefault();
+  const runValidate = async (codeRaw) => {
+    const code = String(codeRaw || '').trim();
+    if (!code) return;
+    setPromoInput(code);
     setPromoErr('');
     setPromoMsg('');
-    if (!promoInput.trim()) return;
     setValidating(true);
     try {
-      const res = await api.validatePromo(promoInput.trim(), subtotal);
+      const res = await api.validatePromo(code, subtotal);
       onApplyPromo(res);
       setPromoMsg(`${res.code} applied — ${res.description}`);
     } catch (err) {
@@ -51,6 +54,11 @@ export default function BagDrawer({
     } finally {
       setValidating(false);
     }
+  };
+
+  const handlePromo = async (e) => {
+    e.preventDefault();
+    await runValidate(promoInput);
   };
 
   return (
@@ -89,7 +97,12 @@ export default function BagDrawer({
               <li key={item.id}>
                 <img src={item.imageUrl} alt={item.productName} style={{ background: item.tint }} />
                 <div>
-                  <p className="ln">{item.productName}</p>
+                  <p className="ln">
+                    {item.productName}
+                    {item.flashDiscountPercent > 0 && (
+                      <span className="bag-flash-tag">−{item.flashDiscountPercent}%</span>
+                    )}
+                  </p>
                   <p className="lsub">
                     {item.colorName} · EU {item.sizeLabel}
                   </p>
@@ -120,6 +133,9 @@ export default function BagDrawer({
                   </button>
                 </div>
                 <div className="line-right">
+                  {item.originalUnitPrice > item.unitPrice && (
+                    <s className="old-price">{formatMoney(item.originalUnitPrice * item.quantity)}</s>
+                  )}
                   <b>{formatMoney(item.lineTotal)}</b>
                 </div>
               </li>
@@ -137,7 +153,7 @@ export default function BagDrawer({
                 <input
                   id="bag-promo"
                   type="text"
-                  placeholder="Promo code (try OFFDAY20)"
+                  placeholder="Promo code"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value)}
                 />
@@ -145,6 +161,21 @@ export default function BagDrawer({
                   {validating ? '…' : 'Apply'}
                 </button>
               </form>
+              {activePromos.length > 0 && (
+                <div className="promo-chips" aria-label="Available promo codes">
+                  {activePromos.slice(0, 4).map((p) => (
+                    <button
+                      key={p.code}
+                      type="button"
+                      className={appliedPromo?.code === p.code ? 'on' : undefined}
+                      onClick={() => runValidate(p.code)}
+                      title={p.description}
+                    >
+                      {p.code} · {p.discountType === 'percent' ? `−${p.discountValue}%` : `−$${p.discountValue}`}
+                    </button>
+                  ))}
+                </div>
+              )}
               {promoMsg && <p className="promo-msg ok">{promoMsg}</p>}
               {promoErr && <p className="promo-msg err">{promoErr}</p>}
             </>
@@ -155,6 +186,12 @@ export default function BagDrawer({
               <span>Subtotal</span>
               <b>{formatMoney(subtotal)}</b>
             </p>
+            {flashSavings > 0 && (
+              <p className="disc">
+                <span>Flash savings</span>
+                <b>−{formatMoney(flashSavings)}</b>
+              </p>
+            )}
             {discount > 0 && (
               <p className="disc">
                 <span>Promo ({appliedPromo?.code})</span>

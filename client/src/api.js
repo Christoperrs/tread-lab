@@ -27,6 +27,7 @@ async function request(path, options = {}) {
 
 export const api = {
   getStorefront: () => request('/storefront'),
+  getFlashSales: () => request('/flash-sales'),
   getProducts: (params = '') => request(`/products${params ? `?${params}` : ''}`),
   getProduct: (slug) => request(`/products/${encodeURIComponent(slug)}`),
 
@@ -57,15 +58,52 @@ export const api = {
   submitReview: (payload) => request('/reviews', { method: 'POST', body: payload }),
   joinWaitlist: (email) => request('/waitlist', { method: 'POST', body: { email } }),
 
+  // Admin overview & orders
   adminOverview: () => request('/admin/overview'),
   adminOrders: () => request('/admin/orders'),
   adminUpdateOrderStatus: (orderId, status) =>
     request(`/admin/orders/${orderId}/status`, { method: 'PATCH', body: { status } }),
   adminUpdateStock: (sizeId, stock) =>
     request(`/admin/inventory/${sizeId}`, { method: 'PATCH', body: { stock } }),
+
+  // Admin products & variants CRUD
   adminCreateProduct: (payload) =>
     request('/admin/products', { method: 'POST', body: payload }),
+  adminUpdateProduct: (id, payload) =>
+    request(`/admin/products/${id}`, { method: 'PATCH', body: payload }),
+  adminDeleteProduct: (id) =>
+    request(`/admin/products/${id}`, { method: 'DELETE' }),
+  adminAddVariant: (productId, payload) =>
+    request(`/admin/products/${productId}/variants`, { method: 'POST', body: payload }),
+  adminDeleteVariant: (variantId) =>
+    request(`/admin/variants/${variantId}`, { method: 'DELETE' }),
+
+  // Admin promos CRUD
+  adminPromos: () => request('/admin/promos'),
+  adminCreatePromo: (payload) =>
+    request('/admin/promos', { method: 'POST', body: payload }),
+  adminUpdatePromo: (id, payload) =>
+    request(`/admin/promos/${id}`, { method: 'PATCH', body: payload }),
+  adminDeletePromo: (id) =>
+    request(`/admin/promos/${id}`, { method: 'DELETE' }),
+
+  // Admin flash sales CRUD
+  adminFlashSales: () => request('/admin/flash-sales'),
+  adminCreateFlashSale: (payload) =>
+    request('/admin/flash-sales', { method: 'POST', body: payload }),
+  adminUpdateFlashSale: (id, payload) =>
+    request(`/admin/flash-sales/${id}`, { method: 'PATCH', body: payload }),
+  adminDeleteFlashSale: (id) =>
+    request(`/admin/flash-sales/${id}`, { method: 'DELETE' }),
+
+  // Admin customers, reviews, waitlist
+  adminCustomers: () => request('/admin/customers'),
+  adminReviews: () => request('/admin/reviews'),
+  adminDeleteReview: (id) =>
+    request(`/admin/reviews/${id}`, { method: 'DELETE' }),
   adminWaitlist: () => request('/admin/waitlist'),
+  adminDeleteWaitlist: (id) =>
+    request(`/admin/waitlist/${id}`, { method: 'DELETE' }),
 };
 
 export function formatMoney(n) {
